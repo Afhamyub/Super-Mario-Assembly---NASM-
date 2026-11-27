@@ -441,7 +441,376 @@ working_map times 720 db 0
 ; =============================================================================
 ; OWNER: S1  |  SLOT: S1-C5
 ; Drawing primitives and bitmap text (Modules 2, 4)
-; >>> S1-C5 <<<
+; -----------------------------------------------------------------------------
+; Drawing primitives, sprites, and bitmap text (Modules 2 and 4)
+; -----------------------------------------------------------------------------
+
+; Name: PutPixel
+; Purpose: plot one clipped pixel; y*320 is y*256 + y*64.
+; Inputs: x,y,colour on stack. Output: frame buffer. Preserves used registers.
+put_pixel:
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[bp+4]
+    cmp ax,0
+    jl .done
+    cmp ax,320
+    jae .done
+    mov bx,[bp+6]
+    cmp bx,0
+    jl .done
+    cmp bx,200
+    jae .done
+    mov dx,bx
+    mov cl,8
+    shl bx,cl
+    mov cl,6
+    shl dx,cl
+    add bx,dx
+    add bx,ax
+    mov di,bx
+    mov ax,[bp+8]
+    mov [es:di],al
+.done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 6
+fill_rect:
+    ; Name: FillRect. Purpose: draw one clipped solid rectangle.
+    ; Inputs: x,y,w,h,colour on stack. Output: frame buffer. Preserves registers.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[bp+4]
+    mov [rect_x],ax
+    mov ax,[bp+6]
+    mov [rect_y],ax
+    mov ax,[bp+8]
+    mov [rect_w],ax
+    mov ax,[bp+10]
+    mov [rect_h],ax
+    mov ax,[bp+12]
+    mov [rect_color],al
+    cmp word [rect_x],0
+    jge .clip_y
+    mov ax,[rect_x]
+    add [rect_w],ax
+    mov word [rect_x],0
+.clip_y:
+    cmp word [rect_y],0
+    jge .clip_right
+    mov ax,[rect_y]
+    add [rect_h],ax
+    mov word [rect_y],0
+.clip_right:
+    mov ax,320
+    sub ax,[rect_x]
+    cmp [rect_w],ax
+    jle .clip_bottom
+    mov [rect_w],ax
+.clip_bottom:
+    mov ax,200
+    sub ax,[rect_y]
+    cmp [rect_h],ax
+    jle .validate
+    mov [rect_h],ax
+.validate:
+    cmp word [rect_w],0
+    jle .done
+    cmp word [rect_h],0
+    jle .done
+    mov ax,[rect_y]
+    mov bx,ax
+    mov cl,8
+    shl bx,cl                  ; y * 256
+    mov cl,6
+    shl ax,cl                  ; y * 64
+    add ax,bx
+    add ax,[rect_x]
+    mov di,ax
+    mov dx,[rect_h]
+    mov bl,[rect_color]
+    cld
+.row:
+    mov cx,[rect_w]
+    mov al,bl
+    rep stosb
+    add di,320
+    sub di,[rect_w]
+    dec dx
+    jnz .row
+.done:
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 10
+
+; Name: DrawSprite. Purpose: draw a clipped transparent sprite.
+; Inputs: x,y,address,flags on stack; bit 0 mirrors, bit 1 selects 16x32.
+; Output: frame buffer. Preserves all registers.
+draw_sprite:
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    mov ax,[bp+4]
+    mov [spr_x],ax
+    mov ax,[bp+6]
+    mov [spr_y],ax
+    mov ax,[bp+8]
+    mov [spr_ptr],ax
+    mov ax,[bp+10]
+    mov [spr_flags],al
+    mov word [spr_row],0
+.row:
+    mov ax,[spr_row]
+    mov bx,16
+    test byte [spr_flags],2
+    jz .height_ok
+    mov bx,32
+.height_ok:
+    cmp word [spr_row],bx
+    jb .row_start
+    jmp .done
+.row_start:
+    shl ax,1
+    shl ax,1
+    shl ax,1
+    shl ax,1
+    add ax,[spr_ptr]
+    mov [spr_line],ax
+    mov word [spr_col],0
+.col:
+    mov bx,[spr_col]
+    test byte [spr_flags],1
+    jz .source_col
+    mov ax,15
+    sub ax,bx
+    mov bx,ax
+.source_col:
+    mov si,[spr_line]
+    add si,bx
+    mov al,[si]
+    cmp al,'.'
+    je .next_col
+    cmp al,'R'
+    jne .blue
+    mov dl,4
+    jmp .plot
+.blue:
+    cmp al,'B'
+    jne .skin
+    mov dl,1
+    jmp .plot
+.skin:
+    cmp al,'S'
+    jne .brown
+    mov dl,14
+    jmp .plot
+.brown:
+    cmp al,'D'
+    jne .green
+    mov dl,6
+    jmp .plot
+.green:
+    cmp al,'G'
+    jne .white
+    mov dl,2
+    jmp .plot
+.white:
+    cmp al,'W'
+    jne .yellow
+    mov dl,15
+    jmp .plot
+.yellow:
+    cmp al,'Y'
+    jne .dark
+    mov dl,44
+    jmp .plot
+.dark:
+    mov dl,8
+.plot:
+    mov ax,[spr_x]
+    add ax,[spr_col]
+    cmp ax,0
+    jl .next_col
+    cmp ax,320
+    jae .next_col
+    mov [plot_x],ax
+    mov ax,[spr_y]
+    add ax,[spr_row]
+    cmp ax,0
+    jl .next_col
+    cmp ax,200
+    jae .next_col
+    push dx
+    mov bx,320
+    mul bx
+    pop dx
+    add ax,[plot_x]
+    mov di,ax
+    mov [es:di],dl
+.next_col:
+    inc word [spr_col]
+    cmp word [spr_col],16
+    jb .col
+    inc word [spr_row]
+    jmp .row
+.done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 8
+
+; Name: DrawText. Purpose: copy BIOS-font text into the off-screen buffer.
+; Inputs: x,y,string,colour on stack. Output: frame buffer. Preserves registers.
+draw_text:
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    mov ax,[bp+4]
+    mov [text_x],ax
+    mov ax,[bp+6]
+    mov [text_y],ax
+    mov si,[bp+8]
+    mov ax,[bp+10]
+    mov [text_color],al
+.char:
+    mov al,[si]
+    or al,al
+    jz .done
+    xor ah,ah
+    push ax
+    call draw_char
+    add word [text_x],8
+    inc si
+    jmp .char
+.done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 8
+draw_char:
+    ; Name: DrawChar. Purpose: draw one clipped BIOS-font glyph.
+    ; Input: character word on stack. Output: frame buffer. Preserves registers.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    push ds
+    mov ax,[bp+4]
+    xor ah,ah
+    shl ax,1
+    shl ax,1
+    shl ax,1
+    add ax,[font_off]
+    mov si,ax
+    mov ax,[font_seg]
+    mov ds,ax
+    xor cx,cx
+.row:
+    mov dl,[si]
+    mov bx,0
+.bit:
+    test dl,080h
+    jz .next
+    mov ax,[cs:text_x]
+    add ax,bx
+    cmp ax,0
+    jl .next
+    cmp ax,320
+    jae .next
+    mov [cs:plot_x],ax
+    mov ax,[cs:text_y]
+    add ax,cx
+    cmp ax,0
+    jl .next
+    cmp ax,200
+    jae .next
+    push bx
+    push dx
+    mov bx,320
+    mul bx
+    pop dx
+    add ax,[cs:plot_x]
+    mov di,ax
+    mov al,[cs:text_color]
+    mov [es:di],al
+    pop bx
+.next:
+    shl dl,1
+    inc bx
+    cmp bx,8
+    jb .bit
+    inc si
+    inc cx
+    cmp cx,8
+    jb .row
+    pop ds
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+
+rect_x dw 0
+rect_y dw 0
+rect_w dw 0
+rect_h dw 0
+rect_color db 0
+spr_x dw 0
+spr_y dw 0
+spr_ptr dw 0
+spr_flags db 0
+spr_row dw 0
+spr_col dw 0
+spr_line dw 0
+spr_world_x dw 0
+plot_x dw 0
+text_x dw 0
+text_y dw 0
+text_color db 0
+first_col dw 0
 ; =============================================================================
 
 ; =============================================================================
