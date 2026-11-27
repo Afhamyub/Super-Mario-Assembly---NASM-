@@ -1186,7 +1186,7 @@ tile_code db 0
 ; OWNER: S2  |  SLOT: S2-C1
 ; Hero coordinate accessors and 8.8 fixed-point hero state (Module 9)
 get_mario_x:
-     Input: none. Output: AX whole-pixel world x. Other registers preserved.
+    ; Input: none. Output: AX whole-pixel world x. Other registers preserved.
     mov ax,[mario_x]
     mov al,ah
     mov ah,[mario_x+2]
@@ -1252,7 +1252,7 @@ facing db 1
 ; position. Constants below are the Appendix A.5 values scaled for 18.2 Hz.
 update_mario:
     ; Inputs: held/event keys and current physics state. Output: Mario state.
-    ; Preserves AX,BX,CX,DX,SI.
+   ;  Preserves AX,BX,CX,DX,SI.
     push ax
     push bx
     push cx
@@ -1400,7 +1400,7 @@ prev_feet dw 0
 ; Tile collision: collide_horizontal, collide_vertical (Module 10)
 ; Module 10. Horizontal tile collision tests top and feet at leading edge.
 collide_horizontal:
-    ; Inputs: Mario position/vx. Output: wall response. Preserves AX,BX,SI.
+   ; Inputs: Mario position/vx. Output: wall response. Preserves AX,BX,SI.
     push ax
     push bx
     push si
@@ -1548,7 +1548,146 @@ sample_y dw 0
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C4
 ; Blocks and coins: hit_block, collect_coins, update_coin_pop (Module 6)
-; >>> S2-C4 <<<
+; -----------------------------------------------------------------------------
+; Blocks, coins, game clock, and camera (Modules 6, 8, 12)
+; -----------------------------------------------------------------------------
+
+; Name: HitBlock
+; Purpose: apply the brick, coin-block or mushroom-block rule.
+; Inputs: map index, tile code and head y on the stack.  Output: none.
+; Preserves: AX,BX,CX,DX,SI,BP.
+hit_block:
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    mov si,[bp+4]
+    mov ax,[bp+6]
+    mov bx,[bp+8]
+    cmp si,0FFFFh
+    je .done
+    cmp al,BRICK
+    jne .coin
+    cmp byte [hp],2
+    jne .done
+    mov byte [working_map+si],SKY
+    push word 50
+    call add_score
+    jmp .done
+.coin:
+    cmp al,QCOIN
+    jne .mushroom
+    mov byte [working_map+si],EMPTY
+    ; Record a short visible coin pop above the used block.
+    mov ax,si
+    xor dx,dx
+    mov bx,60
+    div bx
+    shl ax,4
+    mov [coin_pop_y],ax
+    mov ax,dx
+    shl ax,4
+    mov [coin_pop_x],ax
+    mov byte [coin_pop_active],1
+    mov byte [coin_pop_timer],0
+    call add_coin
+    jmp .done
+.mushroom:
+    cmp al,QMUSH
+    jne .done
+    mov byte [working_map+si],EMPTY
+    mov ax,si
+    xor dx,dx
+    mov bx,60
+    div bx
+    shl ax,4
+    sub ax,16
+    mov [mush_y],ax
+    mov ax,dx
+    shl ax,4
+    mov [mush_x],ax
+    mov byte [mush_active],1
+    mov byte [mush_dir],1
+.done:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 6
+
+collect_coins:
+    ; Inputs: Mario position. Output: overlapped map coins collected.
+    ; Preserves AX,BX.
+    push ax
+    push bx
+    call get_mario_x
+    add ax,8
+    mov [sample_x],ax
+    call get_mario_top
+    add ax,8
+    mov bx,ax
+    mov ax,[sample_x]
+    push bx
+    push ax
+    call collect_coin_at
+    call get_mario_y
+    sub ax,4
+    mov bx,ax
+    mov ax,[sample_x]
+    push bx
+    push ax
+    call collect_coin_at
+    pop bx
+    pop ax
+    ret
+collect_coin_at:
+    ; Inputs: world x and y on stack. Output: map/score/coins updated.
+    ; Preserves AX,BX,SI,BP.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push si
+    mov ax,[bp+4]
+    mov bx,[bp+6]
+    push bx
+    push ax
+    call get_tile
+    cmp al,COIN
+    jne .done
+    mov byte [working_map+si],SKY
+    call add_coin
+.done:
+    pop si
+    pop bx
+    pop ax
+    pop bp
+    ret 4
+
+; Name: UpdateCoinPop. Purpose: time the visible coin released by a block.
+; Inputs: coin-pop state. Output: timer/removal. Preserves AX.
+update_coin_pop:
+    push ax
+    cmp byte [coin_pop_active],0
+    je .done
+    inc byte [coin_pop_timer]
+    cmp byte [coin_pop_timer],32
+    jb .done
+    mov byte [coin_pop_active],0
+.done:
+    pop ax
+    ret
+
+coin_pop_active db 0
+coin_pop_timer db 0
+coin_pop_x dw 0
+coin_pop_y dw 0
+
 ; =============================================================================
 
 ; =============================================================================
