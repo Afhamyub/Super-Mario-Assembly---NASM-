@@ -46,7 +46,119 @@ jmp start
 ; =============================================================================
 ; OWNER: S1  |  SLOT: S1-C2
 ; Program startup, frame loop, clean exit, fatal exit (Modules 1, 5)
-; >>> S1-C2 <<<
+; -----------------------------------------------------------------------------
+; Program setup, frame loop, and exit (Modules 1, 5, 15)
+; -----------------------------------------------------------------------------
+
+; Name: Start
+; Purpose: initialise the COM segment, memory, video and interrupt hooks.
+; Inputs: none. Output: enters the timer-driven main loop. Registers: initialised.
+; The program owns one code/data/stack segment. The 64,000-byte image lives
+; in a separately allocated DOS block.
+start:
+    cli
+    mov ax,cs
+    mov ds,ax
+    mov es,ax
+    mov ss,ax
+    mov sp,stack_top
+    sti
+    mov bx,program_end+15
+    mov cl,4
+    shr bx,cl
+    mov ah,04Ah
+    int 021h
+    jnc .resized
+    jmp fatal_exit
+.resized:
+    mov bx,0FA0h                ; 64000 / 16 paragraphs
+    mov ah,048h
+    int 021h
+    jnc .allocated
+    jmp fatal_exit
+.allocated:
+    mov [buffer_seg],ax
+    mov ax,cs
+    mov ds,ax
+    call init_level
+    call reset_level
+    mov ax,00013h
+    int 010h
+    mov ax,01130h
+    mov bh,03h                 ; BIOS 8x8 font
+    int 010h
+    mov [font_seg],es
+    mov [font_off],bp
+    mov ax,03509h
+    int 021h
+    mov [old_keyboard],bx
+    mov [old_keyboard+2],es
+    mov ax,0351Ch
+    int 021h
+    mov [old_timer],bx
+    mov [old_timer+2],es
+    mov dx,keyboard_isr
+    mov ax,02509h
+    int 021h
+    mov dx,timer_isr
+    mov ax,0251Ch
+    int 021h
+    mov ax,[buffer_seg]
+    mov es,ax
+    call draw_frame
+main_loop:
+    mov ax,[ticks]
+.wait:
+    cmp ax,[ticks]
+    je .wait
+    mov ax,[ticks]
+    sub ax,[last_tick]
+    mov [tick_delta],ax
+    add [last_tick],ax
+    call dispatch_state
+    call draw_frame
+    cmp byte [game_state],EXITGAME
+    jne main_loop
+; Name: CleanExit
+; Purpose: restore both vectors and text mode, free the buffer and return to DOS.
+; Inputs/outputs: none. Registers: program is terminating.
+clean_exit:
+    mov dx,[old_keyboard]
+    mov ax,[old_keyboard+2]
+    mov ds,ax
+    mov ax,02509h
+    int 021h
+    mov ax,cs
+    mov ds,ax
+    mov dx,[old_timer]
+    mov ax,[old_timer+2]
+    mov ds,ax
+    mov ax,0251Ch
+    int 021h
+    mov ax,cs
+    mov ds,ax
+    mov ax,00003h
+    int 010h
+    mov ax,[buffer_seg]
+    mov es,ax
+    mov ah,049h
+    int 021h
+; Name: FatalExit
+; Purpose: return to DOS when required memory could not be prepared.
+; Inputs/outputs: none. Registers: program is terminating.
+fatal_exit:
+    mov ax,04C00h
+    int 021h
+
+old_keyboard dd 0
+old_timer dd 0
+buffer_seg dw 0
+code_seg dw 0
+font_seg dw 0
+font_off dw 0
+ticks dw 0
+last_tick dw 0
+tick_delta dw 0
 ; =============================================================================
 
 ; =============================================================================
