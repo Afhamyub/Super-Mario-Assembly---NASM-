@@ -1855,7 +1855,271 @@ resolve_entities:
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C6
 ; Hero drawing and hero sprite artwork (Modules 4, 9)
-; >>> S2-C6 <<<
+draw_mario:
+    ; Name: DrawMario. Purpose: select form/pose/blink and draw Mario.
+    ; Inputs: Mario state. Output: frame buffer. Preserves AX,BX,SI.
+    push ax
+    push bx
+    push si
+    cmp byte [game_state],DYING
+    jne .blink
+    ; upward hop then fall, or straight fall for a pit death
+    cmp byte [pit_death],0
+    jne .blink
+.blink:
+    cmp word [invuln],0
+    je .visible
+    test word [ticks],1
+    jz .visible
+    jmp .done
+.visible:
+    call get_mario_x
+    sub ax,[camera_x]
+    mov [spr_world_x],ax
+    call get_mario_top
+    cmp byte [game_state],DYING
+    jne .normal_y
+    cmp byte [pit_death],0
+    jne .pit_y
+    mov bx,[state_timer]
+    cmp bx,12
+    ja .fall_y
+    shl bx,1
+    shl bx,1
+    sub ax,bx
+    jmp .normal_y
+.fall_y:
+    sub bx,12
+    shl bx,1
+    shl bx,1
+    shl bx,1
+    sub ax,48
+    add ax,bx
+.pit_y:
+    add ax,[state_timer]
+.normal_y:
+    mov bx,0
+    cmp byte [facing],1
+    je .sprite
+    inc bx
+.sprite:
+    mov si,sprite_mario
+    cmp byte [on_ground],0
+    je .jump
+    cmp word [vx],0
+    je .form
+    mov si,sprite_run
+    jmp .form
+.jump:
+    mov si,sprite_jump
+.form:
+    cmp byte [hp],2
+    jne .draw
+    or bx,2
+    mov si,sprite_super_stand
+    cmp byte [on_ground],0
+    je .super_jump
+    cmp word [vx],0
+    je .draw
+    mov si,sprite_super_run
+    jmp .draw
+.super_jump:
+    mov si,sprite_super_jump
+.draw:
+    push bx
+    push si
+    push ax
+    push word [spr_world_x]
+    call draw_sprite
+.done:
+    pop si
+    pop bx
+    pop ax
+    ret
+
+; Name: DrawCoinPop. Purpose: draw the released coin rising then falling.
+; Inputs: coin-pop/camera state. Output: frame buffer. Preserves AX,BX,DX.
+draw_coin_pop:
+    push ax
+    push bx
+    push dx
+    cmp byte [coin_pop_active],0
+    je .done
+    mov ax,[coin_pop_x]
+    sub ax,[camera_x]
+    mov bx,[coin_pop_y]
+    xor dx,dx
+    mov dl,[coin_pop_timer]
+    cmp dl,16
+    jbe .rising
+    mov dh,32
+    sub dh,dl
+    mov dl,dh
+.rising:
+    xor dh,dh
+    sub bx,dx
+    push word 0
+    push word sprite_coin
+    push bx
+    push ax
+    call draw_sprite
+.done:
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+sprite_mario:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '...DDSSSD.......'
+    db '..DSDSSSDSS.....'
+    db '..DSDDSSSDSS....'
+    db '..DDSSSSDD......'
+    db '....SSSSSS......'
+    db '...RBRRRBR......'
+    db '..RRBRRRRBR.....'
+    db '.RRRBBBBBBRR....'
+    db '.SSBBBBBBBBSS...'
+    db '...BBBBBBBB.....'
+    db '...BBB..BBB.....'
+    db '..DDD....DDD....'
+    db '.DDDD....DDDD...'
+    db '................'
+sprite_jump:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '...DDSSSD.......'
+    db '..DSDSSSDSS.....'
+    db '..DSDDSSSDSS....'
+    db '..DDSSSSDD......'
+    db '....SSSSSS......'
+    db '.SSRBRRRBRSS....'
+    db '.SSRBRRRRBRSS...'
+    db '..RRBBBBBBRR....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '..BBB....BBB....'
+    db '.DDD......DDD...'
+    db 'DDD........DDD..'
+    db '................'
+sprite_run:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '...DDSSSD.......'
+    db '..DSDSSSDSS.....'
+    db '..DSDDSSSDSS....'
+    db '..DDSSSSDD......'
+    db '....SSSSSS......'
+    db '..SRBRRRBR......'
+    db '.SSRBRRRRBR.....'
+    db '.RRRBBBBBBR.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '..BBB...BBB.....'
+    db '.DDD...DDD......'
+    db 'DDDD....DDDD....'
+    db '................'
+sprite_super_stand:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '..RRRRRRRRRR....'
+    db '..DDSSSSDD......'
+    db '.DSDSSSSDS......'
+    db '.DSDDSSSDSS.....'
+    db '..DDSSSSDD......'
+    db '...SSSSSSSS.....'
+    db '....SSSSSS......'
+    db '..RRRRRRRRRR....'
+    db '.RRRRRRRRRRRR...'
+    db '.RRBRRRRRBRRR...'
+    db '.SSRBRRRRBRSS...'
+    db '..RRRRRRRRRR....'
+    db '..RRBBBBBBRR....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '..BBBBBBBBBB....'
+    db '..BBBBBBBBBB....'
+    db '...BBBBBBBB.....'
+    db '...BBB..BBB.....'
+    db '...BBB..BBB.....'
+    db '...BBB..BBB.....'
+    db '...BBB..BBB.....'
+    db '..BBBB..BBBB....'
+    db '..BBBB..BBBB....'
+    db '..DDDD..DDDD....'
+    db '.DDDDD..DDDDD...'
+    db '.DDDDD..DDDDD...'
+    db '................'
+sprite_super_run:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '..RRRRRRRRRR....'
+    db '..DDSSSSDD......'
+    db '.DSDSSSSDS......'
+    db '.DSDDSSSDSS.....'
+    db '..DDSSSSDD......'
+    db '...SSSSSSSS.....'
+    db '....SSSSSS......'
+    db '.SRRRRRRRRRR....'
+    db '.SRRRRRRRRRRR...'
+    db '.SRBRRRRRBRRR...'
+    db '..RBRRRRRBRSS...'
+    db '..RRRRRRRRRR....'
+    db '..RRBBBBBBRR....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '..BBBBBBBBBB....'
+    db '..BBBBBBBBBB....'
+    db '...BBBBBBBB.....'
+    db '...BBB..BBB.....'
+    db '...BBB...BBB....'
+    db '...BBB....BBB...'
+    db '..BBBB....BBBB..'
+    db '..BBBB.....BBB..'
+    db '..DDDD......DDD.'
+    db '.DDDDD......DDD.'
+    db '.DDDDD..........'
+    db '................'
+    db '................'
+sprite_super_jump:
+    db '....RRRRRR......'
+    db '...RRRRRRRR.....'
+    db '..RRRRRRRRRR....'
+    db '..DDSSSSDD......'
+    db '.DSDSSSSDS......'
+    db '.DSDDSSSDSS.....'
+    db '..DDSSSSDD......'
+    db '...SSSSSSSS.....'
+    db '....SSSSSS......'
+    db '.SSRRRRRRRRSS...'
+    db '.SSRRRRRRRRSS...'
+    db '..RRRRRRRRRR....'
+    db '..RRRRRRRRRR....'
+    db '..RRRRRRRRRR....'
+    db '..RRBBBBBBRR....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '...BBBBBBBB.....'
+    db '..BBBBBBBBBB....'
+    db '..BBBBBBBBBB....'
+    db '...BBBBBBBB.....'
+    db '...BBB..BBB.....'
+    db '..BBBB..BBBB....'
+    db '.BBBB....BBBB...'
+    db '.BBBB....BBBB...'
+    db '..BBB....BBB....'
+    db '..DDD....DDD....'
+    db '.DDDD....DDDD...'
+    db 'DDDD......DDDD..'
+    db '................'
+    db '................'
+
 ; =============================================================================
 
 ; =============================================================================
