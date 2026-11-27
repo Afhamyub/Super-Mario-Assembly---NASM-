@@ -816,7 +816,370 @@ first_col dw 0
 ; =============================================================================
 ; OWNER: S1  |  SLOT: S1-C6
 ; Off-screen frame, map and tile drawing, camera (Modules 2, 3, 6)
-; >>> S1-C6 <<<
+; -----------------------------------------------------------------------------
+; Off-screen frame, world, actors, HUD, and screens (Modules 3, 5, 13, 14)
+; -----------------------------------------------------------------------------
+
+; Name: DrawFrame
+; Purpose: clear/draw off-screen, then perform one full-screen REP MOVSW blit.
+; Inputs: game state and ES=buffer. Output: VGA frame; DS restored, ES=buffer.
+draw_frame:
+    push ax
+    push cx
+    push si
+    push di
+    cld
+    xor di,di
+    mov ax,0909h               ; sky blue, palette colour 0 is transparent
+    mov cx,32000
+    rep stosw
+    mov di,192*320
+    xor ax,ax
+    mov cx,1280
+    rep stosw
+    cmp byte [game_state],TITLE
+    je .title
+    cmp byte [game_state],LIFELOST
+    je .life
+    cmp byte [game_state],COMPLETE
+    je .complete
+    cmp byte [game_state],GAMEOVER
+    je .over
+    call draw_map
+    call draw_coin_pop
+    call draw_enemies
+    call draw_mushroom
+    call draw_mario
+    call draw_hud
+    cmp byte [game_state],PAUSED
+    je .pause
+    jmp .blit
+.title:
+    call draw_title
+    jmp .blit
+.life:
+    call draw_life_lost
+    jmp .blit
+.complete:
+    call draw_complete
+    jmp .blit
+.over:
+    call draw_game_over
+    jmp .blit
+.pause:
+    call draw_pause
+.blit:
+    mov ax,ds
+    mov [cs:code_seg],ax
+    mov ax,es
+    mov ds,ax
+    mov ax,0A000h
+    mov es,ax
+    xor si,si
+    xor di,di
+    mov cx,32000
+    rep movsw
+    mov ax,[cs:code_seg]
+    mov ds,ax
+    mov ax,[buffer_seg]
+    mov es,ax
+    pop di
+    pop si
+    pop cx
+    pop ax
+    ret
+
+; Name: DrawMap. Purpose: draw 20 full columns plus one partial column.
+; Inputs: camera/working map. Output: frame buffer. Preserves all registers.
+draw_map:
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    mov ax,[camera_x]
+    shr ax,1
+    shr ax,1
+    shr ax,1
+    shr ax,1
+    mov [first_col],ax
+    mov ax,[camera_x]
+    and ax,15
+    neg ax
+    mov [tile_screen_x],ax
+    mov word [tile_col_count],0
+.column:
+    mov ax,[first_col]
+    add ax,[tile_col_count]
+    cmp ax,60
+    jae .done
+    mov [tile_world_col],ax
+    mov word [tile_row],1
+.row:
+    mov ax,[tile_row]
+    mov bx,60
+    mul bx
+    add ax,[tile_world_col]
+    mov si,ax
+    mov al,[working_map+si]
+    mov [tile_code],al
+    mov ax,[tile_row]
+    shl ax,1
+    shl ax,1
+    shl ax,1
+    shl ax,1
+    mov [tile_screen_y],ax
+    xor ax,ax
+    mov al,[tile_code]
+    push word [tile_row]
+    push ax
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call draw_tile
+    inc word [tile_row]
+    cmp word [tile_row],12
+    jb .row
+    add word [tile_screen_x],16
+    inc word [tile_col_count]
+    cmp word [tile_col_count],21
+    jb .column
+.done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+; Name: DrawTile
+; Purpose: draw one map tile into the off-screen frame buffer.
+; Inputs: screen x, screen y, tile code and map row on the stack.
+; Output: none.  Preserves AX,BX,CX,DX,SI,DI,BP.
+draw_tile:
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    mov ax,[bp+4]
+    mov [tile_screen_x],ax
+    mov ax,[bp+6]
+    mov [tile_screen_y],ax
+    mov ax,[bp+8]
+    mov [tile_code],al
+    mov ax,[bp+10]
+    mov [tile_row],ax
+    cmp byte [tile_code],SKY
+    jne .not_sky
+    jmp .done
+.not_sky:
+    cmp byte [tile_code],COIN
+    jne .not_coin
+    jmp .coin
+.not_coin:
+    cmp byte [tile_code],FLAG
+    jne .not_flag
+    jmp .flag
+.not_flag:
+    cmp byte [tile_code],GROUND
+    je .ground
+    cmp byte [tile_code],BRICK
+    jne .check_qcoin
+    jmp .brick
+.check_qcoin:
+    cmp byte [tile_code],QCOIN
+    jne .check_qmush
+    jmp .question
+.check_qmush:
+    cmp byte [tile_code],QMUSH
+    jne .check_empty
+    jmp .question
+.check_empty:
+    cmp byte [tile_code],EMPTY
+    jne .check_stair
+    jmp .empty
+.check_stair:
+    cmp byte [tile_code],STAIR
+    jne .pipe
+    jmp .stair
+.pipe:
+    ; all pipe pieces are green with darker outlines
+    mov ax,2
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    mov ax,[tile_screen_x]
+    add ax,2
+    mov bx,[tile_screen_y]
+    mov cx,12
+    mov dx,16
+    mov si,10
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+    jmp .done
+.ground:
+    mov ax,6
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    mov ax,[tile_screen_x]
+    mov bx,[tile_screen_y]
+    mov cx,16
+    mov dx,3
+    mov si,2
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+    jmp .done
+.brick:
+    mov ax,42
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    mov ax,[tile_screen_x]
+    mov bx,[tile_screen_y]
+    add bx,7
+    mov cx,16
+    mov dx,2
+    mov si,6
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+    jmp .done
+.question:
+    mov ax,44
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    mov ax,[tile_screen_x]
+    add ax,5
+    mov bx,[tile_screen_y]
+    add bx,4
+    mov cx,6
+    mov dx,8
+    mov si,15
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+    jmp .done
+.empty:
+    mov ax,8
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    jmp .done
+.stair:
+    mov ax,43
+    push ax
+    push word 16
+    push word 16
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call fill_rect
+    jmp .done
+.coin:
+    push word 0
+    push word sprite_coin
+    push word [tile_screen_y]
+    push word [tile_screen_x]
+    call draw_sprite
+    jmp .done
+.flag:
+    mov ax,[tile_screen_x]
+    add ax,7
+    mov bx,[tile_screen_y]
+    mov cx,2
+    mov dx,16
+    mov si,15
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+    cmp word [tile_row],2
+    jne .done
+    mov ax,[tile_screen_x]
+    sub ax,1
+    mov bx,[tile_screen_y]
+    add bx,2
+    mov cx,8
+    mov dx,5
+    mov si,2
+    push si
+    push dx
+    push cx
+    push bx
+    push ax
+    call fill_rect
+.done:
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 8
+
+update_camera:
+    ; Inputs: Mario world x/current camera. Output: nondecreasing clamped camera.
+    ; Preserves AX.
+    push ax
+    call get_mario_x
+    sub ax,160
+    jle .done
+    cmp ax,640
+    jbe .compare
+    mov ax,640
+.compare:
+    cmp ax,[camera_x]
+    jbe .done
+    mov [camera_x],ax
+.done:
+    pop ax
+    ret
+
+camera_x dw 0
+tile_screen_x dw 0
+tile_screen_y dw 0
+tile_col_count dw 0
+tile_world_col dw 0
+tile_row dw 0
+tile_code db 0
 ; =============================================================================
 
 ; =============================================================================
