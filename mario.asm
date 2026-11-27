@@ -1244,7 +1244,155 @@ facing db 1
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C2
 ; Hero movement and physics: update_mario (Module 9)
-; >>> S2-C2 <<<
+;; -----------------------------------------------------------------------------
+; Hero movement and tile collisions (Modules 9 and 10)
+; -----------------------------------------------------------------------------
+
+; Module 9. Hero movement uses signed 8.8 velocity and 32-bit 8.8
+; position. Constants below are the Appendix A.5 values scaled for 18.2 Hz.
+update_mario:
+    ; Inputs: held/event keys and current physics state. Output: Mario state.
+    ; Preserves AX,BX,CX,DX,SI.
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    call get_mario_y
+    mov [prev_feet],ax
+    mov ax,[vx]
+    mov bl,[key_state+LEFT]
+    or bl,[key_event+LEFT]
+    je .check_right
+    mov bl,[key_state+RIGHT]
+    or bl,[key_event+RIGHT]
+    jne .friction
+    sub ax,87
+    mov byte [facing],0
+    jmp .limit
+.check_right:
+    mov bl,[key_state+RIGHT]
+    or bl,[key_event+RIGHT]
+    je .friction
+    add ax,87
+    mov byte [facing],1
+    jmp .limit
+.friction:
+    cmp ax,0
+    jg .slow_pos
+    jl .slow_neg
+    jmp .limit
+.slow_pos:
+    sub ax,43
+    jns .limit
+    xor ax,ax
+    jmp .limit
+.slow_neg:
+    add ax,43
+    js .limit
+    xor ax,ax
+.limit:
+    mov bx,633
+    mov cl,[key_state+SHIFT]
+    or cl,[key_event+SHIFT]
+    je .clamp
+    mov bx,1266
+.clamp:
+    cmp ax,bx
+    jle .low
+    mov ax,bx
+.low:
+    neg bx
+    cmp ax,bx
+    jge .save_vx
+    mov ax,bx
+.save_vx:
+    mov [vx],ax
+    cmp byte [on_ground],0
+    je .air
+    mov bl,[key_state+SPACE]
+    or bl,[key_event+SPACE]
+    je .air
+    mov word [vy],0F6EFh
+    mov byte [on_ground],0
+.air:
+    mov ax,[vy]
+    mov bl,[key_state+SPACE]
+    or bl,[key_event+SPACE]
+    jne .gravity
+    cmp ax,0FCB4h
+    jge .gravity
+    mov ax,0FCB4h
+.gravity:
+    add ax,174
+    cmp ax,1688
+    jle .save_vy
+    mov ax,1688
+.save_vy:
+    mov [vy],ax
+    ; horizontal move, then constrain the actor to the map and camera
+    mov ax,[vx]
+    cwd
+    add [mario_x],ax
+    adc [mario_x+2],dx
+    call get_mario_x
+    cmp ax,[camera_x]
+    jge .right_edge
+    mov ax,[camera_x]
+    push ax
+    call set_mario_x
+    mov word [vx],0
+.right_edge:
+    cmp ax,944
+    jle .horizontal_collision
+    mov ax,944
+    push ax
+    call set_mario_x
+    mov word [vx],0
+.horizontal_collision:
+    call collide_horizontal
+    ; leaving a ledge removes ground support before vertical movement
+    call get_mario_x
+    add ax,8
+    push ax
+    call get_mario_y
+    mov bx,ax
+    inc bx
+    pop ax
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .vertical
+    mov byte [on_ground],0
+.vertical:
+    mov ax,[vy]
+    cwd
+    add [mario_y],ax
+    adc [mario_y+2],dx
+    call collide_vertical
+    call get_mario_y
+    cmp ax,192
+    jl .done
+    mov byte [pit_death],1
+    call begin_death
+.done:
+    mov byte [key_event+LEFT],0
+    mov byte [key_event+RIGHT],0
+    mov byte [key_event+SHIFT],0
+    mov byte [key_event+SPACE],0
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+prev_feet dw 0
+
 ; =============================================================================
 
 ; =============================================================================
