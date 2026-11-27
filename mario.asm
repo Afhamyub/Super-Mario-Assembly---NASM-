@@ -164,7 +164,79 @@ tick_delta dw 0
 ; =============================================================================
 ; OWNER: S1  |  SLOT: S1-C3
 ; Keyboard and timer interrupt handlers, key_pressed (Modules 7, 8)
-; >>> S1-C3 <<<
+; -----------------------------------------------------------------------------
+; Keyboard and timer interrupts (Modules 7 and 8)
+; -----------------------------------------------------------------------------
+
+; Name: KeyboardISR
+; Purpose: consume IRQ1 make/break codes into held-key and event tables.
+; Inputs: scan code at port 60h. Output: tables updated. Preserves AX,BX,DS.
+keyboard_isr:
+    push ax
+    push bx
+    push ds
+    mov ax,cs
+    mov ds,ax
+    in al,060h
+    cmp al,0E0h
+    je .ack
+    mov bl,al
+    xor bh,bh
+    and bx,007Fh
+    test al,080h
+    jnz .released
+    mov byte [key_state+bx],1
+    mov byte [key_event+bx],1
+    jmp .ack
+.released:
+    mov byte [key_state+bx],0
+.ack:
+    in al,061h
+    mov ah,al
+    or al,080h
+    out 061h,al
+    mov al,ah
+    out 061h,al
+    mov al,020h
+    out 020h,al
+    pop ds
+    pop bx
+    pop ax
+    iret
+
+; Name: TimerISR
+; Purpose: count standard 18.2 Hz ticks and chain the previous INT 1Ch vector.
+; Inputs: timer interrupt. Output: ticks incremented. Preserves AX,DS.
+timer_isr:
+    push ax
+    push ds
+    push cs
+    pop ds
+    inc word [ticks]
+    pushf
+    call far [cs:old_timer]
+    pop ds
+    pop ax
+    iret
+
+; Name: KeyPressed
+; Purpose: consume one latched make event for a scan code.
+; Input: scan code word on the stack.  Output: AL=0 or 1.
+; Preserves: BX, BP.  AX is the documented return register.
+key_pressed:
+    push bp
+    mov bp,sp
+    push bx
+    mov bx,[bp+4]
+    xor bh,bh
+    mov al,[key_event+bx]
+    mov byte [key_event+bx],0
+    pop bx
+    pop bp
+    ret 2
+
+key_state times 128 db 0
+key_event times 128 db 0
 ; =============================================================================
 
 ; =============================================================================
