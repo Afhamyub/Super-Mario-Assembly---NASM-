@@ -1,0 +1,7 @@
+MARIO.COM
+MARIO.NEW
+*.o
+*.obj
+*.lst
+*.map
+~$*
