@@ -1693,7 +1693,157 @@ coin_pop_y dw 0
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C5
 ; Entity collision: overlap_entity, resolve_entities (Module 12)
-; >>> S2-C5 <<<
+; Name: OverlapEntity
+; Purpose: test Mario's centred 12-pixel hitbox against a 16x16 entity.
+; Inputs: hero x, hero top, entity x, entity y on the stack.
+; Output: AL=1 for overlap, otherwise 0.  Preserves BX,CX,DX,BP.
+overlap_entity:
+    push bp
+    mov bp,sp
+    push bx
+    push cx
+    push dx
+    mov ax,[bp+4]
+    add ax,2
+    mov bx,[bp+6]
+    mov cx,[bp+8]
+    mov dx,[bp+10]
+    cmp ax,cx
+    jg .first_right
+    add ax,12
+    cmp ax,cx
+    jle .no
+    jmp .vertical
+.first_right:
+    add cx,16
+    cmp cx,ax
+    jle .no
+.vertical:
+    cmp bx,dx
+    jg .first_below
+    cmp byte [hp],2
+    jne .small
+    add bx,32
+    jmp .check_down
+.small:
+    add bx,16
+.check_down:
+    cmp bx,dx
+    jle .no
+    jmp .yes
+.first_below:
+    add dx,16
+    cmp dx,bx
+    jle .no
+.yes:
+    mov al,1
+    jmp .done
+.no:
+    xor al,al
+.done:
+    pop dx
+    pop cx
+    pop bx
+    pop bp
+    ret 8
+
+resolve_entities:
+    ; Inputs: Mario, enemy and mushroom records. Output: ordered collision results.
+    ; Preserves AX,BX,CX,DX,SI.
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    mov si,enemies
+    mov cx,6
+.loop:
+    push cx
+    cmp byte [si+7],3
+    je .next
+    cmp byte [si+7],2
+    je .next
+    cmp byte [si+10],0
+    je .next
+    call get_mario_x
+    mov bx,ax
+    call get_mario_top
+    xchg ax,bx
+    mov cx,[si]
+    mov dx,[si+2]
+    push dx
+    push cx
+    push bx
+    push ax
+    call overlap_entity
+    or al,al
+    jz .next
+    cmp byte [si+7],1
+    jne .check_stomp
+    push si
+    call kick_shell
+    jmp .next
+.check_stomp:
+    cmp byte [si+7],4
+    jne .stomp
+    cmp byte [si+9],0
+    jne .next
+.stomp:
+    cmp word [vy],0
+    jle .hurt
+    mov ax,[si+2]
+    add ax,8
+    cmp [prev_feet],ax
+    jg .hurt
+    push si
+    call stomp_enemy
+    jmp .next
+.hurt:
+    cmp word [invuln],0
+    jne .next
+    cmp byte [hp],2
+    jne .die
+    mov byte [hp],1
+    mov word [invuln],36
+    jmp .next
+.die:
+    mov byte [pit_death],0
+    call begin_death
+.next:
+    add si,12
+    pop cx
+    dec cx
+    jz .enemy_done
+    jmp .loop
+.enemy_done:
+    cmp byte [mush_active],0
+    je .done
+    call get_mario_x
+    mov bx,ax
+    call get_mario_top
+    xchg ax,bx
+    mov cx,[mush_x]
+    mov dx,[mush_y]
+    push dx
+    push cx
+    push bx
+    push ax
+    call overlap_entity
+    or al,al
+    jz .done
+    mov byte [mush_active],0
+    mov byte [hp],2
+    push word 1000
+    call add_score
+.done:
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+
 ; =============================================================================
 
 
