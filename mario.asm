@@ -1185,7 +1185,60 @@ tile_code db 0
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C1
 ; Hero coordinate accessors and 8.8 fixed-point hero state (Module 9)
-; >>> S2-C1 <<<
+get_mario_x:
+    ; Input: none. Output: AX whole-pixel world x. Other registers preserved.
+    mov ax,[mario_x]
+    mov al,ah
+    mov ah,[mario_x+2]
+    ret
+get_mario_y:
+    ; Input: none. Output: AX whole-pixel feet y. Other registers preserved.
+    mov ax,[mario_y]
+    mov al,ah
+    mov ah,[mario_y+2]
+    ret
+set_mario_x:
+    ; Input: whole-pixel x on stack. Output: mario_x updated. Preserves AX,BP.
+    push bp
+    mov bp,sp
+    push ax
+    mov ax,[bp+4]
+    mov byte [mario_x],0
+    mov [mario_x+1],al
+    mov [mario_x+2],ah
+    pop ax
+    pop bp
+    ret 2
+set_mario_y:
+    ; Input: whole-pixel feet y on stack. Output: mario_y updated. Preserves AX,BP.
+    push bp
+    mov bp,sp
+    push ax
+    mov ax,[bp+4]
+    mov byte [mario_y],0
+    mov [mario_y+1],al
+    mov [mario_y+2],ah
+    pop ax
+    pop bp
+    ret 2
+get_mario_top:
+    ; Input: current HP/feet. Output: AX top y. Other registers preserved.
+    call get_mario_y
+    cmp byte [hp],1
+    je .small
+    sub ax,32
+    ret
+.small:
+    sub ax,16
+    ret
+
+mario_x dd 0
+mario_y dd 0
+vx dw 0
+vy dw 0
+hp db 1
+on_ground db 1
+facing db 1
 ; =============================================================================
 
 ; =============================================================================
