@@ -1398,7 +1398,151 @@ prev_feet dw 0
 ; =============================================================================
 ; OWNER: S2  |  SLOT: S2-C3
 ; Tile collision: collide_horizontal, collide_vertical (Module 10)
-; >>> S2-C3 <<<
+; Module 10. Horizontal tile collision tests top and feet at leading edge.
+collide_horizontal:
+    ; Inputs: Mario position/vx. Output: wall response. Preserves AX,BX,SI.
+    push ax
+    push bx
+    push si
+    cmp word [vx],0
+    je .done
+    call get_mario_x
+    cmp word [vx],0
+    jl .left
+    add ax,13
+    jmp .sample
+.left:
+    add ax,2
+.sample:
+    mov [sample_x],ax
+    call get_mario_top
+    inc ax
+    mov bx,ax
+    mov ax,[sample_x]
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .wall
+    call get_mario_y
+    dec ax
+    mov bx,ax
+    mov ax,[sample_x]
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jz .done
+.wall:
+    mov ax,[sample_x]
+    and ax,0FFF0h
+    cmp word [vx],0
+    jl .fix_left
+    sub ax,14
+    jmp .fix
+.fix_left:
+    add ax,14
+.fix:
+    push ax
+    call set_mario_x
+    mov word [vx],0
+.done:
+    pop si
+    pop bx
+    pop ax
+    ret
+
+collide_vertical:
+    ; Inputs: Mario position/vy. Output: floor/head response. Preserves AX,BX,SI.
+    push ax
+    push bx
+    push si
+    cmp word [vy],0
+    jl .head
+    call get_mario_y
+    mov [sample_y],ax
+    mov bx,ax
+    call get_mario_x
+    add ax,3
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .land
+    mov bx,[sample_y]
+    call get_mario_x
+    add ax,12
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jz .done
+.land:
+    mov ax,[sample_y]
+    and ax,0FFF0h
+    push ax
+    call set_mario_y
+    mov word [vy],0
+    mov byte [on_ground],1
+    mov byte [stomp_chain],0
+    jmp .exit
+.head:
+    call get_mario_top
+    mov bx,ax
+    call get_mario_x
+    add ax,8
+    push bx
+    push ax
+    call get_tile
+    push ax
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jz .no_head
+    pop ax
+    push bx
+    push ax
+    push si
+    call hit_block
+    mov ax,bx
+    and ax,0FFF0h
+    add ax,16
+    cmp byte [hp],1
+    je .small
+    add ax,32
+    jmp .head_fix
+.small:
+    add ax,16
+.head_fix:
+    push ax
+    call set_mario_y
+    mov word [vy],0
+    jmp .exit
+.no_head:
+    pop ax
+.done:
+.exit:
+    pop si
+    pop bx
+    pop ax
+    ret
+
+sample_x dw 0
+sample_y dw 0
+
 ; =============================================================================
 
 ; =============================================================================
