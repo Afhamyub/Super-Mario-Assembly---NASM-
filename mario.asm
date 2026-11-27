@@ -822,7 +822,7 @@ first_col dw 0
 
 ; Name: DrawFrame
 ; Purpose: clear/draw off-screen, then perform one full-screen REP MOVSW blit.
-; Inputs: game state and ES=buffer. Output: VGA frame; DS restored, ES=buffer.
+Inputs: game state and ES=buffer. Output: VGA frame; DS restored, ES=buffer.
 draw_frame:
     push ax
     push cx
@@ -1186,7 +1186,7 @@ tile_code db 0
 ; OWNER: S2  |  SLOT: S2-C1
 ; Hero coordinate accessors and 8.8 fixed-point hero state (Module 9)
 get_mario_x:
-    ; Input: none. Output: AX whole-pixel world x. Other registers preserved.
+     Input: none. Output: AX whole-pixel world x. Other registers preserved.
     mov ax,[mario_x]
     mov al,ah
     mov ah,[mario_x+2]
