@@ -242,7 +242,200 @@ key_event times 128 db 0
 ; =============================================================================
 ; OWNER: S1  |  SLOT: S1-C4
 ; Level map creation and map access: init_level, get_tile, tile_solid (Module 3)
-; >>> S1-C4 <<<
+; -----------------------------------------------------------------------------
+; Level map and life/game reset (Modules 3 and 15)
+; -----------------------------------------------------------------------------
+
+; Name: InitLevel
+; Purpose: create the original 60x12 map once.
+; Inputs/outputs: none except original_map. Preserves all general registers and ES.
+init_level:
+    push es
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    cld
+    mov ax,ds
+    mov es,ax
+    mov di,original_map
+    mov cx,720
+    xor al,al
+    rep stosb
+    mov di,original_map+600
+    mov cx,120
+    mov al,GROUND
+    rep stosb
+    ; two three-tile pits, columns 18..20 and 39..41
+    mov bx,18
+.pit_a:
+    mov byte [original_map+600+bx],SKY
+    mov byte [original_map+660+bx],SKY
+    inc bx
+    cmp bx,21
+    jb .pit_a
+    mov bx,39
+.pit_b:
+    mov byte [original_map+600+bx],SKY
+    mov byte [original_map+660+bx],SKY
+    inc bx
+    cmp bx,42
+    jb .pit_b
+    ; two pipes, respectively two and three tiles tall
+    mov byte [original_map+480+25],PIPE_L
+    mov byte [original_map+480+26],PIPE_R
+    mov byte [original_map+540+25],PIPE_BL
+    mov byte [original_map+540+26],PIPE_BR
+    mov byte [original_map+420+35],PIPE_L
+    mov byte [original_map+420+36],PIPE_R
+    mov byte [original_map+480+35],PIPE_BL
+    mov byte [original_map+480+36],PIPE_BR
+    mov byte [original_map+540+35],PIPE_BL
+    mov byte [original_map+540+36],PIPE_BR
+    mov bx,10
+.brick1:
+    mov byte [original_map+420+bx],BRICK
+    inc bx
+    cmp bx,15
+    jb .brick1
+    mov bx,29
+.brick2:
+    mov byte [original_map+360+bx],BRICK
+    inc bx
+    cmp bx,34
+    jb .brick2
+    mov byte [original_map+480+5],QCOIN
+    mov byte [original_map+420+15],QCOIN
+    mov byte [original_map+360+27],QCOIN
+    mov byte [original_map+480+7],QMUSH
+    mov byte [original_map+360+34],QMUSH
+    ; Keep column 15 as the third coin question block.  These four
+    ; free coins include two above the first pit.
+    mov bx,16
+.coins1:
+    mov byte [original_map+420+bx],COIN
+    inc bx
+    cmp bx,20
+    jb .coins1
+    mov bx,39
+.coins2:
+    mov byte [original_map+420+bx],COIN
+    inc bx
+    cmp bx,43
+    jb .coins2
+    mov byte [original_map+480+22],COIN
+    mov byte [original_map+480+23],COIN
+    mov byte [original_map+480+44],COIN
+    mov byte [original_map+480+45],COIN
+    ; four ascending stair steps and seven-tile flag pole
+    mov bx,50
+    mov cx,4
+.stairs:
+    mov di,bx
+    mov ax,10
+    sub ax,cx
+    ; step heights: 1,2,3,4
+    mov dx,5
+    sub dx,cx
+.step_tile:
+    push bx
+    push cx
+    push dx
+    mov ax,10
+    sub ax,dx
+    mov cx,60
+    mul cx
+    add ax,di
+    mov bx,ax
+    mov byte [original_map+bx],STAIR
+    pop dx
+    pop cx
+    pop bx
+    dec dx
+    jnz .step_tile
+    inc bx
+    loop .stairs
+    mov bx,2
+.flag:
+    mov ax,bx
+    mov cx,60
+    mul cx
+    add ax,57
+    mov di,ax
+    mov byte [original_map+di],FLAG
+    inc bx
+    cmp bx,9
+    jb .flag
+    mov byte [original_map+540+57],STAIR
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop es
+    ret
+
+; Name: GetTile
+; Purpose: look up one tile in the working map; outside coordinates are sky.
+; Inputs: world x and pixel y words on the stack.
+; Outputs: AL=tile code, SI=map index or FFFFh.  Preserves BX,CX,DX,BP.
+get_tile:
+    push bp
+    mov bp,sp
+    push bx
+    push cx
+    push dx
+    mov ax,[bp+4]
+    mov bx,[bp+6]
+    cmp ax,0
+    jl .sky
+    cmp ax,960
+    jae .sky
+    cmp bx,0
+    jl .sky
+    cmp bx,192
+    jae .sky
+    mov cl,4
+    shr ax,cl
+    mov si,ax
+    mov ax,bx
+    shr ax,cl
+    mov bx,60
+    mul bx
+    add ax,si
+    mov si,ax
+    mov al,[working_map+si]
+    jmp .done
+.sky:
+    xor al,al
+    mov si,0FFFFh
+.done:
+    pop dx
+    pop cx
+    pop bx
+    pop bp
+    ret 4
+tile_solid:
+    ; Input: tile code word on stack. Output: AL boolean. Preserves BP.
+    push bp
+    mov bp,sp
+    mov al,[bp+4]
+    cmp al,SKY
+    je .no
+    cmp al,COIN
+    je .no
+    cmp al,FLAG
+    je .no
+    mov al,1
+    pop bp
+    ret 2
+.no:
+    xor al,al
+    pop bp
+    ret 2
+original_map times 720 db 0
+working_map times 720 db 0
 ; =============================================================================
 
 ; =============================================================================
