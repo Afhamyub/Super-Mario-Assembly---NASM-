@@ -1,14 +1,14 @@
 # Super Mario Engine
 
-EL2003 Computer Organization and Assembly Language semester project. This is a local instructor example. The group number, names, roll numbers, repository link, and individual contributions must be supplied by the actual group.
+EL2003 Computer Organization and Assembly Language semester project, Section 3E, instructor Shahzad Tanveer. Repository: <https://github.com/Afhamyub/Super-Mario-Assembly---NASM->.
 
 ## Team and modules
 
 | Member | Roll number | Modules built |
 | --- | --- | --- |
-| Afham Ayub | 25F-0651 | [List actual modules] |
-| Ahmad Hassan | 25F-0575 | [List actual modules] |
-| Hijab Habib | 25F-0518 | [List actual modules] |
+| Afham Ayub (team leader) | 25F-0651 | Modules 1, 2, 3, 4, 5, 7, 8 and the drawing half of 6 — program skeleton, interrupt handlers, VGA drawing, frame buffer, level map/tile drawing, camera |
+| Ahmad Hassan | 25F-0575 | Modules 9, 10 and the gameplay half of 6 and 12 — player physics, collision detection, block/coin triggers, mushroom pickup |
+| Hijab Habib | 25F-0518 | Modules 11, 13, 14, 15 and the power-up half of 12 — enemies and shells, score/health/lives/HUD, game states and screens, win/lose/restart/exit |
 
 ## Build and run
 
@@ -59,7 +59,7 @@ The enemy update loop now preserves its enemy-record pointer while looking up ma
 - The decimal conversion routines divide by 10, push remainders, then pop them into the output strings as described in Module 13.
 - No optional bonus feature is implemented. The visible coin released by a block is part of the required block behavior, and F1/F2 are allowed demonstration keys from Section 7.7.
 
-The report still contains placeholders for the actual group number, member names, roll numbers, contribution statements, repository link, and member-specific GitHub-history screenshot.
+The report still contains a placeholder for the actual group number. Most of the Section 7.6 screenshot checklist (scrolling, hero forms, brick break, stomp chain, hurt/blink, deaths, flag zones, pause/game-over, and the GitHub commit-history page for each member) still needs to be captured during the formal demonstration.
 
 ## Reference material
 
