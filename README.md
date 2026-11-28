@@ -6,9 +6,9 @@ EL2003 Computer Organization and Assembly Language semester project. This is a l
 
 | Member | Roll number | Modules built |
 | --- | --- | --- |
-| [Member 1] | [Roll number] | [List actual modules] |
-| [Member 2] | [Roll number] | [List actual modules] |
-| [Member 3, if applicable] | [Roll number] | [List actual modules] |
+| Afham Ayub | 25F-0651 | [List actual modules] |
+| Ahmad Hassan | 25F-0575 | [List actual modules] |
+| Hijab Habib | 25F-0518 | [List actual modules] |
 
 ## Build and run
 
