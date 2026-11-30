@@ -3137,7 +3137,249 @@ enemies times 6*12 db 0
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C5
 ; Stomps, shell kicks, mushroom power-up and their sprites (Modules 11, 12)
-; >>> S3-C5 <<<
+update_mushroom:
+    ; Inputs: mushroom/map/camera state. Output: mushroom movement/removal.
+    ; Preserves AX,BX,SI.
+    push ax
+    push bx
+    push si
+    cmp byte [mush_active],0
+    jne .active
+    jmp .done
+.active:
+    mov ax,422
+    cmp byte [mush_dir],1
+    je .move
+    neg ax
+.move:
+    add [mush_frac],ax
+    mov ax,[mush_frac]
+    mov cl,8
+    sar ax,cl
+    and word [mush_frac],00FFh
+    add [mush_x],ax
+    mov ax,[mush_x]
+    cmp byte [mush_dir],1
+    jne .left
+    add ax,16
+    jmp .wall
+.left:
+    dec ax
+.wall:
+    mov bx,[mush_y]
+    add bx,8
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jz .ground
+    xor byte [mush_dir],1
+.ground:
+    mov ax,[mush_x]
+    add ax,8
+    mov bx,[mush_y]
+    add bx,17
+    push bx
+    push ax
+    call get_tile
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .remove_check
+    add word [mush_y],2
+.remove_check:
+    cmp word [mush_y],192
+    jge .remove
+    mov ax,[camera_x]
+    sub ax,16
+    cmp [mush_x],ax
+    jge .done
+.remove:
+    mov byte [mush_active],0
+.done:
+    pop si
+    pop bx
+    pop ax
+    ret
+
+kick_shell:
+    ; Input: shell record pointer on stack. Output: moving shell and +400.
+    ; Preserves AX,SI,BP.
+    push bp
+    mov bp,sp
+    push ax
+    push si
+    mov si,[bp+4]
+    mov byte [si+7],4
+    mov byte [si+9],8
+    call get_mario_x
+    cmp ax,[si]
+    jg .left
+    mov byte [si+8],1
+    jmp .points
+.left:
+    mov byte [si+8],255
+.points:
+    push word 400
+    call add_score
+    pop si
+    pop ax
+    pop bp
+    ret 2
+stomp_enemy:
+    ; Input: enemy record pointer on stack. Output: stomp state, bounce and award.
+    ; Preserves AX,BX,SI,BP.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push si
+    mov si,[bp+4]
+    cmp byte [stomp_chain],10
+    jae .one_up
+    xor bx,bx
+    mov bl,[stomp_chain]
+    shl bx,1
+    mov ax,[stomp_points+bx]
+    push ax
+    call add_score
+    inc byte [stomp_chain]
+    jmp .state
+.one_up:
+    call add_life
+    inc byte [stomp_chain]
+.state:
+    mov word [vy],0FB0Eh
+    cmp byte [key_state+SPACE],0
+    je .enemy_state
+    mov word [vy],0F950h
+.enemy_state:
+    cmp byte [si+6],1
+    jne .goomba
+    mov byte [si+7],1
+    mov byte [si+9],0
+    jmp .done
+.goomba:
+    mov byte [si+7],2
+    mov byte [si+9],0
+.done:
+    pop si
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+
+stomp_points dw 100,200,400,500,800,1000,2000,4000,5000,8000
+
+draw_enemies:
+    ; Name: DrawEnemies. Purpose: draw visible active enemy records.
+    ; Inputs: enemy table/camera. Output: frame buffer. Preserves AX,BX,CX,SI.
+    push ax
+    push bx
+    push cx
+    push si
+    mov si,enemies
+    mov cx,6
+.loop:
+    cmp byte [si+7],3
+    je .next
+    mov ax,[si]
+    sub ax,[camera_x]
+    cmp ax,-16
+    jle .next
+    cmp ax,320
+    jge .next
+    mov bx,sprite_goomba
+    cmp byte [si+6],1
+    jne .type_done
+    mov bx,sprite_koopa
+    cmp byte [si+7],1
+    jne .type_done
+    mov bx,sprite_shell
+.type_done:
+    cmp byte [si+7],2
+    jne .draw
+    mov bx,sprite_flat
+.draw:
+    push cx
+    push si
+    push word 0
+    push bx
+    push word [si+2]
+    push ax
+    call draw_sprite
+    pop si
+    pop cx
+.next:
+    add si,12
+    loop .loop
+    pop si
+    pop cx
+    pop bx
+    pop ax
+    ret
+draw_mushroom:
+    ; Name: DrawMushroom. Purpose: draw the active visible mushroom.
+    ; Inputs: mushroom/camera state. Output: frame buffer. Preserves AX.
+    push ax
+    cmp byte [mush_active],0
+    je .done
+    mov ax,[mush_x]
+    sub ax,[camera_x]
+    push word 0
+    push word sprite_mush
+    push word [mush_y]
+    push ax
+    call draw_sprite
+.done:
+    pop ax
+    ret
+
+stomp_chain db 0
+invuln dw 0
+mush_active db 0
+mush_frac dw 0
+mush_dir db 1
+mush_x dw 0
+mush_y dw 0
+sprite_mush:
+    db '................'
+    db '.....RRRRRR.....'
+    db '...RRRRRRRRRR...'
+    db '..RRWWRRRRWWRR..'
+    db '.RRRWWRRRRWWRRR.'
+    db '.RRRRRRRRRRRRRR.'
+    db '..RRRRRRRRRRRR..'
+    db '...RRRRRRRRRR...'
+    db '....SSSSSSSS....'
+    db '....SSSSSSSS....'
+    db '....SSWSSWSS....'
+    db '....SSKSSKSS....'
+    db '....SSSSSSSS....'
+    db '.....SSSSSS.....'
+    db '................'
+    db '................'
+sprite_coin:
+    db '................'
+    db '......YYYY......'
+    db '....YYYYYYYY....'
+    db '...YYWWWWYYYY...'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWYYWWYYYY..'
+    db '..YYWWWWWWYYYY..'
+    db '...YYYYYYYYYY...'
+    db '....YYYYYYYY....'
+    db '......YYYY......'
+    db '................'
+    db '................'
 ; =============================================================================
 
 ; =============================================================================
