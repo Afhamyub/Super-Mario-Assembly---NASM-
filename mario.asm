@@ -2125,7 +2125,64 @@ sprite_super_jump:
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C1
 ; Score and lives: add_score, add_coin, add_life (Module 13)
-; >>> S3-C1 <<<
+
+; -----------------------------------------------------------------------------
+; Score, lives, map access, and hero coordinates (Modules 3, 9, 13)
+; -----------------------------------------------------------------------------
+
+; Name: AddScore
+; Purpose: add an unsigned event value to the 32-bit score and clamp it.
+; Input: points word on the stack.  Output: none.
+; Preserves: AX, DX, BP.
+add_score:
+    push bp
+    mov bp,sp
+    push ax
+    push dx
+    mov ax,[bp+4]
+    xor dx,dx
+    add [score_lo],ax
+    adc [score_hi],dx
+    cmp word [score_hi],000Fh
+    ja .clamp
+    jb .done
+    cmp word [score_lo],0423Fh
+    jbe .done
+.clamp:
+    mov word [score_hi],000Fh
+    mov word [score_lo],0423Fh
+.done:
+    pop dx
+    pop ax
+    pop bp
+    ret 2
+add_coin:
+    ; Inputs: none. Output: coin/score/life data updated. Preserves AX,DX.
+    push ax
+    push dx
+    inc byte [coin_count]
+    push word 200
+    call add_score
+    cmp byte [coin_count],100
+    jb .done
+    mov byte [coin_count],0
+    call add_life
+.done:
+    pop dx
+    pop ax
+    ret
+add_life:
+    ; Inputs: none. Output: lives incremented up to 99. Preserves registers.
+    cmp byte [lives],99
+    jae .done
+    inc byte [lives]
+.done:
+    ret
+
+score_lo dw 0
+score_hi dw 0
+coin_count db 0
+lives db 3
 ; =============================================================================
 
 ; =============================================================================
