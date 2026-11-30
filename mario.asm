@@ -2793,7 +2793,345 @@ str_paused db 'PAUSED',0
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C4
 ; Enemies and shells: update_enemies, enemy_contact_turn, shell_kills (Module 11)
-; >>> S3-C4 <<<
+; -----------------------------------------------------------------------------
+; Enemies, shells, mushroom, and entity collisions (Modules 10, 11, 12)
+; -----------------------------------------------------------------------------
+
+; Module 11 enemies and Module 12 mushroom are below.
+; Module 11. Six fixed-size enemy records; no more than six can be active.
+update_enemies:
+    ; Inputs: enemy table/camera/map. Output: enemy records updated.
+    ; Preserves AX,BX,CX,DX,SI,DI.
+    push ax
+    push bx
+    push cx
+    push dx
+    push si
+    push di
+    mov si,enemies
+    xor di,di
+    mov cx,6
+.loop:
+    push cx
+    cmp byte [si+7],3
+    jne .not_removed
+    jmp .next
+.not_removed:
+    cmp byte [si+7],2
+    jne .not_flat
+    inc byte [si+9]
+    cmp byte [si+9],18
+    jae .flat_expired
+    jmp .next
+.flat_expired:
+    mov byte [si+7],3
+    jmp .next
+.not_flat:
+    mov ax,[camera_x]
+    add ax,336
+    cmp [si],ax
+    jbe .near_screen
+    jmp .next
+.near_screen:
+    mov ax,[camera_x]
+    cmp ax,32
+    jb .active
+    sub ax,32
+    cmp [si],ax
+    jae .active
+    mov byte [si+7],3
+    jmp .next
+.active:
+    mov byte [si+10],1
+    cmp byte [si+7],4
+    jne .stationary
+    cmp byte [si+9],0
+    je .stationary
+    dec byte [si+9]
+.stationary:
+    cmp byte [si+7],1
+    jne .not_stationary
+    jmp .next
+.not_stationary:
+    cmp byte [si+7],4
+    jne .walking
+    mov ax,1266
+    jmp .speed
+.walking:
+    mov ax,[si+4]
+.speed:
+    cmp byte [si+8],1
+    je .positive
+    neg ax
+.positive:
+    add [enemy_frac+di],ax
+    mov ax,[enemy_frac+di]
+    mov cl,8
+    sar ax,cl
+    and word [enemy_frac+di],00FFh
+    add [si],ax
+    mov ax,[si]
+    cmp byte [si+8],1
+    jne .left_front
+    add ax,16
+    jmp .wall
+.left_front:
+    dec ax
+.wall:
+    mov [sample_x],ax
+    mov bx,[si+2]
+    add bx,8
+    push si
+    push bx
+    push ax
+    call get_tile
+    pop si
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .reverse
+    mov ax,[sample_x]
+    mov bx,[si+2]
+    add bx,17
+    push si
+    push bx
+    push ax
+    call get_tile
+    pop si
+    xor ah,ah
+    push ax
+    call tile_solid
+    or al,al
+    jnz .contact
+    cmp byte [si+7],4
+    je .fall
+    cmp byte [si+6],1
+    je .reverse
+.fall:
+    add word [si+2],2
+    cmp word [si+2],192
+    jb .next
+    mov byte [si+7],3
+    jmp .next
+.contact:
+    push si
+    call enemy_contact_turn
+    jmp .next
+.reverse:
+    cmp byte [si+8],1
+    jne .face_right
+    mov byte [si+8],255
+    jmp .next
+.face_right:
+    mov byte [si+8],1
+.next:
+    add si,12
+    add di,2
+    pop cx
+    dec cx
+    jz .all_done
+    jmp .loop
+.all_done:
+    call shell_kills
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+
+enemy_contact_turn:
+    ; Input: current enemy-record pointer on stack. Output: its direction may turn.
+    ; Preserves AX,BX,CX,DI,SI,BP.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push di
+    push si
+    mov si,[bp+4]
+    mov di,enemies
+    mov cx,6
+.loop:
+    cmp di,si
+    je .next
+    cmp byte [di+7],0
+    jne .next
+    mov ax,[si+2]
+    sub ax,[di+2]
+    cmp ax,-15
+    jl .next
+    cmp ax,15
+    jg .next
+    mov ax,[si]
+    sub ax,[di]
+    cmp ax,-15
+    jl .next
+    cmp ax,15
+    jg .next
+    cmp byte [si+8],1
+    jne .moving_left
+    cmp ax,0
+    jge .next
+    mov byte [si+8],255
+    jmp .done
+.moving_left:
+    cmp ax,0
+    jle .next
+    mov byte [si+8],1
+    jmp .done
+.next:
+    add di,12
+    loop .loop
+.done:
+    pop si
+    pop di
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+
+shell_kills:
+    ; Inputs: enemy table. Output: shell victims removed and scored.
+    ; Preserves AX,CX,DX,SI,DI.
+    push ax
+    push cx
+    push dx
+    push si
+    push di
+    mov si,enemies
+    mov cx,6
+.outer:
+    push cx
+    cmp byte [si+7],4
+    jne .outer_next
+    mov di,enemies
+    mov cx,6
+.inner:
+    cmp si,di
+    je .inner_next
+    cmp byte [di+7],3
+    je .inner_next
+    cmp byte [di+7],2
+    je .inner_next
+    mov ax,[si]
+    sub ax,[di]
+    cmp ax,-15
+    jl .inner_next
+    cmp ax,15
+    jg .inner_next
+    mov ax,[si+2]
+    sub ax,[di+2]
+    cmp ax,-15
+    jl .inner_next
+    cmp ax,15
+    jg .inner_next
+    mov byte [di+7],3
+    push word 500
+    call add_score
+.inner_next:
+    add di,12
+    loop .inner
+.outer_next:
+    add si,12
+    pop cx
+    loop .outer
+    pop di
+    pop si
+    pop dx
+    pop cx
+    pop ax
+    ret
+
+enemy_frac times 6 dw 0
+sprite_goomba:
+    db '................'
+    db '.....DDDDDD.....'
+    db '...DDDDDDDDDD...'
+    db '..DDDDDDDDDDDD..'
+    db '.DDDDDDDDDDDDDD.'
+    db '.DDDDDDDDDDDDDD.'
+    db '.DDWWDDDDWWDDDD.'
+    db '.DDWKDDDDWKDDDD.'
+    db '..DDDDDDDDDDDD..'
+    db '...DDDDDDDDDD...'
+    db '...SSDDDDDDSS...'
+    db '..SSSDDDDSSSS...'
+    db '.SSSS....SSSS...'
+    db '.DDDD....DDDD...'
+    db 'DDDDD....DDDDD..'
+    db '................'
+sprite_flat:
+    db '................'
+    db '................'
+    db '................'
+    db '................'
+    db '................'
+    db '................'
+    db '................'
+    db '..DDDDDDDDDDDD..'
+    db '.DDWWDDDDWWDDDD.'
+    db '.DDWKDDDDWKDDDD.'
+    db '.DDDDDDDDDDDDDD.'
+    db '..DDDDDDDDDDDD..'
+    db '...SSSSSSSSSS...'
+    db '..SSSSSSSSSSSS..'
+    db '................'
+    db '................'
+sprite_koopa:
+    db '.....GGGG.......'
+    db '....GGGGGG......'
+    db '...GGGGGGGG.....'
+    db '...GGWWGGGG.....'
+    db '...GGWKGGS......'
+    db '...GGGGGGSS.....'
+    db '....SSSSSS......'
+    db '..GGGGGGGGGG....'
+    db '.GGGGGGGGGGGG...'
+    db '.GGGWWGGGWWGG...'
+    db '.GGGGGGGGGGGG...'
+    db '..GGGGGGGGGG....'
+    db '...SSGGGGSS.....'
+    db '...SS....SS.....'
+    db '..SSS....SSS....'
+    db '................'
+sprite_shell:
+    db '................'
+    db '................'
+    db '....GGGGGGGG....'
+    db '...GGGGGGGGGG...'
+    db '..GGWGGGGWGGGG..'
+    db '.GGGGGGGGGGGGGG.'
+    db '.GGGGWGGWGGGGGG.'
+    db '.GGGGGGGGGGGGGG.'
+    db '.GGWGGGGGGWGGGG.'
+    db '..GGGGGGGGGGGG..'
+    db '..WWWWWWWWWWWW..'
+    db '...SSSSSSSSSS...'
+    db '................'
+    db '................'
+    db '................'
+    db '................'
+; enemy record: x word, y word, vx word, type byte, state byte,
+; direction byte, timer byte, activation byte, padding byte
+enemy_initial:
+    dw 220,144,211
+    db 0,0,255,0,0,0
+    dw 340,144,211
+    db 0,0,255,0,0,0
+    dw 470,144,316
+    db 1,0,255,0,0,0
+    dw 600,144,211
+    db 0,0,255,0,0,0
+    dw 715,144,316
+    db 1,0,255,0,0,0
+    dw 790,144,211
+    db 0,0,255,0,0,0
+enemies times 6*12 db 0
 ; =============================================================================
 
 ; =============================================================================
