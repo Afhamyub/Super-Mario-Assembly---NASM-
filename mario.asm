@@ -2437,7 +2437,357 @@ str_heart db 3,0
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C3
 ; Game states, menus, restart: dispatch_state, state_*, reset_level (Modules 14, 15)
-; >>> S3-C3 <<<
+; Name: ResetLevel
+; Purpose: restore map, actors, clock, health and camera for a new life.
+; Inputs/outputs: none except game state data. Preserves all registers and ES.
+reset_level:
+    push es
+    push ax
+    push cx
+    push si
+    push di
+    cld
+    mov ax,ds
+    mov es,ax
+    mov si,original_map
+    mov di,working_map
+    mov cx,720
+    rep movsb
+    mov word [mario_x],02000h ; 32.0 fixed
+    mov word [mario_x+2],0
+    mov word [mario_y],0A000h ; feet at y=160
+    mov word [vx],0
+    mov word [vy],0
+    mov word [camera_x],0
+    mov byte [hp],1
+    mov byte [on_ground],1
+    mov byte [facing],1
+    mov byte [stomp_chain],0
+    mov word [invuln],0
+    mov word [time_left],300
+    mov word [time_bonus],0
+    mov word [clock_accum],0
+    mov word [state_timer],0
+    mov byte [mush_active],0
+    mov word [mush_frac],0
+    mov byte [coin_pop_active],0
+    mov byte [coin_pop_timer],0
+    mov di,enemy_frac
+    mov cx,6
+    xor ax,ax
+    rep stosw
+    mov si,enemy_initial
+    mov di,enemies
+    mov cx,6*12
+    rep movsb
+    pop di
+    pop si
+    pop cx
+    pop ax
+    pop es
+    ret
+
+; Name: NewGame
+; Purpose: reset score, coins and lives, then start a fresh level.
+; Inputs/outputs: none except game data. Preserves all registers.
+new_game:
+    mov word [score_lo],0
+    mov word [score_hi],0
+    mov byte [coin_count],0
+    mov byte [lives],3
+    call reset_level
+    mov byte [game_state],PLAYING
+    ret
+
+; -----------------------------------------------------------------------------
+; State machine, menus, death, and win sequence (Modules 14 and 15)
+; -----------------------------------------------------------------------------
+
+; Name: DispatchState
+; Purpose: call the handler selected by the state jump table.
+; Inputs: game_state. Output: state-specific data changes. Preserves BX.
+dispatch_state:
+    push bx
+    xor bx,bx
+    mov bl,[game_state]
+    shl bx,1
+    call word [state_table+bx]
+    pop bx
+    ret
+; Name: StateTitle. Purpose: process title selection. Inputs: key tables.
+; Output: menu/state changes. Preserves AX.
+state_title:
+    push ax
+    push word UP
+    call key_pressed
+    or al,al
+    jz .down
+    xor byte [menu_choice],1
+.down:
+    push word DOWN
+    call key_pressed
+    or al,al
+    jz .enter
+    xor byte [menu_choice],1
+.enter:
+    push word ENTER
+    call key_pressed
+    or al,al
+    jz .escape
+    cmp byte [menu_choice],0
+    jne .quit
+    call new_game
+    jmp .done
+.escape:
+    push word ESCAPE
+    call key_pressed
+    or al,al
+    jz .done
+.quit:
+    mov byte [game_state],EXITGAME
+.done:
+    pop ax
+    ret
+; Name: StatePlaying. Purpose: execute the required PLAYING frame order.
+; Inputs: key and tick state. Output: game world updated. Preserves AX.
+state_playing:
+    push ax
+    push word PKEY
+    call key_pressed
+    or al,al
+    jz .escape
+    mov byte [game_state],PAUSED
+    jmp .done
+.escape:
+    push word ESCAPE
+    call key_pressed
+    or al,al
+    jz .update
+    mov byte [game_state],TITLE
+    jmp .done
+.update:
+    push word 03Bh              ; F1: set 5 seconds for Section 7.7 test 11
+    call key_pressed
+    or al,al
+    jz .coin_debug
+    mov word [time_left],5
+    mov word [clock_accum],0
+.coin_debug:
+    push word 03Ch              ; F2: set 99 coins for Section 7.7 test 13
+    call key_pressed
+    or al,al
+    jz .update_game
+    mov byte [coin_count],99
+.update_game:
+    call update_mario
+    cmp byte [game_state],PLAYING
+    jne .done
+    call update_enemies
+    call update_mushroom
+    call update_coin_pop
+    call resolve_entities
+    cmp byte [game_state],PLAYING
+    jne .camera
+    call collect_coins
+    call update_clock
+    cmp byte [game_state],PLAYING
+    jne .camera
+    call check_flag
+    cmp word [invuln],0
+    je .camera
+    dec word [invuln]
+.camera:
+    call update_camera
+.done:
+    pop ax
+    ret
+; Name: StatePaused. Purpose: accept resume or title while updates stay frozen.
+; Inputs: key events. Output: state change only. Preserves AX.
+state_paused:
+    push ax
+    push word PKEY
+    call key_pressed
+    or al,al
+    jz .escape
+    mov byte [game_state],PLAYING
+    jmp .done
+.escape:
+    push word ESCAPE
+    call key_pressed
+    or al,al
+    jz .done
+    mov byte [game_state],TITLE
+.done:
+    pop ax
+    ret
+; Name: StateDying. Purpose: time the death animation and reduce lives.
+; Inputs/outputs: state data only. Preserves all registers.
+state_dying:
+    inc word [state_timer]
+    cmp word [state_timer],27
+    jb .done
+    dec byte [lives]
+    mov word [state_timer],0
+    cmp byte [lives],0
+    je .gameover
+    mov byte [game_state],LIFELOST
+    ret
+.gameover:
+    mov byte [game_state],GAMEOVER
+.done:
+    ret
+; Name: StateLifeLost. Purpose: show the delay then reset one life.
+; Inputs/outputs: state data only. Preserves all registers.
+state_lifelost:
+    inc word [state_timer]
+    cmp word [state_timer],36
+    jb .done
+    call reset_level
+    mov byte [game_state],PLAYING
+.done:
+    ret
+; Name: StateWinSequence. Purpose: slide, walk and award the time bonus.
+; Inputs/outputs: state data only. Preserves AX,BX,DX.
+state_winseq:
+    push ax
+    push bx
+    push dx
+    inc word [state_timer]
+    cmp word [state_timer],18
+    ja .walk
+    mov ax,904
+    push ax
+    call set_mario_x
+    mov ax,144
+    sub ax,[win_feet]
+    xor dx,dx
+    mov bx,[state_timer]
+    mul bx
+    mov bx,18
+    div bx
+    add ax,[win_feet]
+    push ax
+    call set_mario_y
+    jmp .check_end
+.walk:
+    mov ax,[state_timer]
+    sub ax,18
+    shl ax,1
+    add ax,904
+    push ax
+    call set_mario_x
+    mov ax,144
+    push ax
+    call set_mario_y
+.check_end:
+    cmp word [state_timer],36
+    jb .done
+    mov ax,[time_left]
+    mov bx,50
+    mul bx
+    mov [time_bonus],ax
+    push ax
+    call add_score
+    mov byte [game_state],COMPLETE
+.done:
+    pop dx
+    pop bx
+    pop ax
+    ret
+; Name: StateEnd. Purpose: return to title from complete/game-over screens.
+; Inputs: Enter event. Output: state change. Preserves AX.
+state_end:
+    push ax
+    push word ENTER
+    call key_pressed
+    or al,al
+    jz .done
+    mov byte [game_state],TITLE
+.done:
+    pop ax
+    ret
+; Name: StateExit. Purpose: terminal jump-table entry. Inputs/outputs: none.
+state_exit:
+    ret
+draw_title:
+    ; Name: DrawTitle. Purpose: draw title menu and current highlight.
+    ; Inputs: menu_choice. Output: frame buffer. Preserves AX.
+    push ax
+    push word 8
+    push word 152
+    push word 256
+    push word 24
+    push word 32
+    call fill_rect
+    push word 14
+    push word str_title
+    push word 36
+    push word 72
+    call draw_text
+    push word 15
+    push word str_engine
+    push word 52
+    push word 112
+    call draw_text
+    push word 14
+    push word str_start
+    push word 96
+    push word 104
+    call draw_text
+    push word 15
+    push word str_exit
+    push word 112
+    push word 136
+    call draw_text
+    push word 15
+    push word str_group
+    push word 184
+    push word 120
+    call draw_text
+    push word 15
+    push word str_names
+    push word 192
+    push word 84
+    call draw_text
+    push word 14
+    push word str_select
+    mov ax,96
+    cmp byte [menu_choice],0
+    je .highlight
+    mov ax,112
+.highlight:
+    push ax
+    push word 80
+    call draw_text
+    pop ax
+    ret
+draw_pause:
+    ; Name: DrawPause. Purpose: overlay PAUSED on the frozen scene.
+    ; Inputs/outputs: frame buffer only. Preserves registers.
+    push word 8
+    push word 40
+    push word 160
+    push word 80
+    push word 80
+    call fill_rect
+    push word 14
+    push word str_paused
+    push word 96
+    push word 136
+    call draw_text
+    ret
+state_table dw state_title,state_playing,state_paused,state_dying,state_lifelost,state_winseq,state_end,state_end,state_exit
+game_state db TITLE
+menu_choice db 0
+state_timer dw 0
+str_title db 'SUPER MARIO',0
+str_engine db 'ENGINE',0
+str_start db 'START GAME',0
+str_exit db 'EXIT',0
+str_group db 'GROUP --',0
+str_names db 'AFHAM  AHMAD  HIJAB',0
+str_select db '>',0
+str_paused db 'PAUSED',0
 ; =============================================================================
 
 ; =============================================================================
