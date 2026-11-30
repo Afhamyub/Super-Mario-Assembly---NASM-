@@ -3385,7 +3385,242 @@ sprite_coin:
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C6
 ; Clock, death, win sequence and end screens (Modules 8, 14, 15)
-; >>> S3-C6 <<<
+update_clock:
+    ; Inputs: tick_delta. Output: real-second clock/death state. Preserves AX,BX,DX.
+    push ax
+    push bx
+    push dx
+    mov ax,[tick_delta]
+    mov bx,10
+    mul bx
+    add [clock_accum],ax
+.loop:
+    cmp word [clock_accum],182
+    jb .done
+    sub word [clock_accum],182
+    cmp word [time_left],0
+    je .done
+    dec word [time_left]
+    jnz .loop
+    mov byte [pit_death],0
+    call begin_death
+.done:
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+begin_death:
+    ; Inputs: current state. Output: DYING state and zeroed state timer.
+    cmp byte [game_state],PLAYING
+    jne .done
+    mov byte [game_state],DYING
+    mov word [state_timer],0
+.done:
+    ret
+
+check_flag:
+    ; Inputs: Mario/map state. Output: flag award and WINSEQ when overlapping.
+    ; Preserves AX,BX,DX,SI.
+    push ax
+    push bx
+    push dx
+    push si
+    call get_mario_x
+    add ax,8
+    call get_mario_y
+    sub ax,4
+    mov bx,ax
+    call get_mario_x
+    add ax,8
+    push bx
+    push ax
+    call get_tile
+    cmp al,FLAG
+    jne .done
+    mov ax,bx
+    shr ax,1
+    shr ax,1
+    shr ax,1
+    shr ax,1
+    cmp ax,3
+    ja .zone4
+    mov ax,5000
+    jmp .award
+.zone4:
+    cmp ax,4
+    jne .zone5
+    mov ax,2000
+    jmp .award
+.zone5:
+    cmp ax,5
+    jne .zone67
+    mov ax,800
+    jmp .award
+.zone67:
+    cmp ax,8
+    jae .bottom
+    mov ax,400
+    jmp .award
+.bottom:
+    mov ax,100
+.award:
+    push ax
+    call add_score
+    mov byte [game_state],WINSEQ
+    mov word [state_timer],0
+    call get_mario_y
+    mov [win_feet],ax
+.done:
+    pop si
+    pop dx
+    pop bx
+    pop ax
+    ret
+
+draw_life_lost:
+    ; Name: DrawLifeLost. Purpose: draw world and remaining lives.
+    ; Inputs: lives. Output: frame buffer. Preserves AX.
+    push ax
+    push word 8
+    push word 200
+    push word 320
+    push word 0
+    push word 0
+    call fill_rect
+    push word 15
+    push word str_worldlost
+    push word 64
+    push word 96
+    call draw_text
+    mov al,[lives]
+    xor ah,ah
+    push ax
+    call two_digit_text
+    push word 14
+    push word small_num
+    push word 104
+    push word 152
+    call draw_text
+    pop ax
+    ret
+draw_complete:
+    ; Name: DrawComplete. Purpose: draw final score, coins and time bonus.
+    ; Inputs: completion totals. Output: frame buffer. Preserves AX.
+    push ax
+    call draw_end_box
+    push word 14
+    push word str_complete
+    push word 32
+    push word 80
+    call draw_text
+    push word 15
+    push word str_score
+    push word 64
+    push word 48
+    call draw_text
+    call score_to_text
+    push word 15
+    push word num_text
+    push word 64
+    push word 160
+    call draw_text
+    push word 15
+    push word str_coins
+    push word 80
+    push word 48
+    call draw_text
+    mov al,[coin_count]
+    xor ah,ah
+    push ax
+    call two_digit_text
+    push word 15
+    push word small_num
+    push word 80
+    push word 160
+    call draw_text
+    push word 15
+    push word str_timeleft
+    push word 96
+    push word 48
+    call draw_text
+    mov ax,[time_left]
+    push ax
+    call three_digit_text
+    push word 15
+    push word time_num
+    push word 96
+    push word 160
+    call draw_text
+    push word 15
+    push word str_timebonus
+    push word 112
+    push word 48
+    call draw_text
+    mov ax,[time_bonus]
+    push ax
+    call five_digit_text
+    push word 14
+    push word bonus_num
+    push word 112
+    push word 160
+    call draw_text
+    push word 15
+    push word str_continue
+    push word 152
+    push word 48
+    call draw_text
+    pop ax
+    ret
+draw_game_over:
+    ; Name: DrawGameOver. Purpose: draw final score and continue prompt.
+    ; Inputs: score. Output: frame buffer. Preserves registers.
+    call draw_end_box
+    push word 14
+    push word str_gameover
+    push word 56
+    push word 104
+    call draw_text
+    push word 15
+    push word str_score
+    push word 88
+    push word 80
+    call draw_text
+    call score_to_text
+    push word 15
+    push word num_text
+    push word 88
+    push word 144
+    call draw_text
+    push word 15
+    push word str_continue
+    push word 144
+    push word 48
+    call draw_text
+    ret
+draw_end_box:
+    ; Name: DrawEndBox. Purpose: draw the common end-screen panel.
+    ; Inputs/outputs: frame buffer only. Preserves registers.
+    push word 8
+    push word 180
+    push word 288
+    push word 16
+    push word 16
+    call fill_rect
+    ret
+
+
+time_left dw 300
+time_bonus dw 0
+clock_accum dw 0
+win_feet dw 144
+pit_death db 0
+str_worldlost db 'WORLD 1-1  LIVES LEFT',0
+str_complete db 'LEVEL COMPLETE',0
+str_gameover db 'GAME OVER',0
+str_continue db 'PRESS ENTER TO CONTINUE',0
+str_timeleft db 'TIME LEFT',0
+str_timebonus db 'TIME BONUS',0
 ; =============================================================================
 
 ; -----------------------------------------------------------------------------
