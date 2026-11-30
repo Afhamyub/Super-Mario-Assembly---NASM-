@@ -2188,7 +2188,250 @@ lives db 3
 ; =============================================================================
 ; OWNER: S3  |  SLOT: S3-C2
 ; Decimal conversion and HUD drawing (Module 13)
-; >>> S3-C2 <<<
+; Name: ScoreToText. Purpose: convert 32-bit score to six decimal digits.
+; Inputs: binary score. Output: num_text. Preserves AX,BX,CX,DX,DI.
+score_to_text:
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[score_lo]
+    mov [number_lo],ax
+    mov ax,[score_hi]
+    mov [number_hi],ax
+    mov bx,10
+    mov cx,6
+.digit:
+    xor dx,dx
+    mov ax,[number_hi]
+    div bx
+    mov [number_hi],ax
+    mov ax,[number_lo]
+    div bx
+    mov [number_lo],ax
+    push dx
+    loop .digit
+    mov di,num_text
+    mov cx,6
+.write:
+    pop dx
+    add dl,'0'
+    mov [di],dl
+    inc di
+    loop .write
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    ret
+two_digit_text:
+    ; Input: value word on stack. Output: small_num. Preserves registers.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[bp+4]
+    mov bx,10
+    mov cx,2
+.digit:
+    xor dx,dx
+    div bx
+    push dx
+    loop .digit
+    mov di,small_num
+    mov cx,2
+.write:
+    pop dx
+    add dl,'0'
+    mov [di],dl
+    inc di
+    loop .write
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+three_digit_text:
+    ; Input: value word on stack. Output: time_num. Preserves registers.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[bp+4]
+    mov bx,10
+    mov cx,3
+.digit:
+    xor dx,dx
+    div bx
+    push dx
+    loop .digit
+    mov di,time_num
+    mov cx,3
+.write:
+    pop dx
+    add dl,'0'
+    mov [di],dl
+    inc di
+    loop .write
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+five_digit_text:
+    ; Input: value word on stack. Output: bonus_num. Preserves registers.
+    push bp
+    mov bp,sp
+    push ax
+    push bx
+    push cx
+    push dx
+    push di
+    mov ax,[bp+4]
+    mov bx,10
+    mov cx,5
+.digit:
+    xor dx,dx
+    div bx
+    push dx
+    loop .digit
+    mov di,bonus_num
+    mov cx,5
+.write:
+    pop dx
+    add dl,'0'
+    mov [di],dl
+    inc di
+    loop .write
+    pop di
+    pop dx
+    pop cx
+    pop bx
+    pop ax
+    pop bp
+    ret 2
+
+draw_hud:
+    ; Name: DrawHUD. Purpose: draw all fixed HUD fields every frame.
+    ; Inputs: score/coins/time/lives/HP. Output: frame buffer. Preserves AX.
+    push ax
+    push word 8
+    push word 16
+    push word 320
+    push word 0
+    push word 0
+    call fill_rect
+    push word 14
+    push word str_score
+    push word 1
+    push word 0
+    call draw_text
+    call score_to_text
+    push word 15
+    push word num_text
+    push word 8
+    push word 0
+    call draw_text
+    push word 14
+    push word str_coins
+    push word 1
+    push word 57
+    call draw_text
+    mov al,[coin_count]
+    xor ah,ah
+    push ax
+    call two_digit_text
+    push word 15
+    push word small_num
+    push word 8
+    push word 57
+    call draw_text
+    push word 14
+    push word str_world
+    push word 1
+    push word 121
+    call draw_text
+    push word 15
+    push word str_worldnum
+    push word 8
+    push word 121
+    call draw_text
+    push word 14
+    push word str_time
+    push word 1
+    push word 177
+    call draw_text
+    mov ax,[time_left]
+    push ax
+    call three_digit_text
+    push word 15
+    push word time_num
+    push word 8
+    push word 177
+    call draw_text
+    push word 14
+    push word str_lives
+    push word 1
+    push word 225
+    call draw_text
+    mov al,[lives]
+    xor ah,ah
+    push ax
+    call two_digit_text
+    push word 15
+    push word small_num
+    push word 8
+    push word 233
+    call draw_text
+    push word 14
+    push word str_health
+    push word 1
+    push word 289
+    call draw_text
+    push word 4
+    push word str_heart
+    push word 8
+    push word 281
+    call draw_text
+    mov ax,8
+    cmp byte [hp],2
+    jne .second
+    mov ax,4
+.second:
+    push ax
+    push word str_heart
+    push word 8
+    push word 297
+    call draw_text
+    pop ax
+    ret
+
+number_lo dw 0
+number_hi dw 0
+num_text db '000000',0
+small_num db '00',0
+time_num db '300',0
+bonus_num db '00000',0
+str_score db 'SCORE',0
+str_coins db 'COINS X',0
+str_world db 'WORLD',0
+str_worldnum db '1-1',0
+str_time db 'TIME',0
+str_lives db 'LIVES X',0
+str_health db 'HP',0
+str_heart db 3,0
 ; =============================================================================
 
 ; =============================================================================
